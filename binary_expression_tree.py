@@ -52,3 +52,156 @@ class BinaryExpressionTree:
             self._parent = parent
             self._left = left
             self._right = right
+
+    class Position:
+        """An abstraction of the location of a single element."""
+
+        def __init__(self, container, node):
+            self._container = container
+            self._node = node
+
+        def element(self):
+            return self._node._element
+
+        def __eq__(self, other):
+            return type(other) is type(self) and other._node is self._node
+
+        def __ne__(self, other):
+            return not (self == other)
+
+    # ------------------------------------------------------------------
+    # Position helpers
+    # ------------------------------------------------------------------
+    def _validate(self, p):
+        """Return the node at position p, or raise if p is invalid."""
+        if not isinstance(p, self.Position):
+            raise TypeError("p must be a proper Position type")
+        if p._container is not self:
+            raise ValueError("p does not belong to this tree")
+        if p._node._parent is p._node:  # convention for a deprecated node
+            raise ValueError("p is no longer valid")
+        return p._node
+
+    def _make_position(self, node):
+        return self.Position(self, node) if node is not None else None
+
+    # ------------------------------------------------------------------
+    # Constructor
+    # ------------------------------------------------------------------
+    def __init__(self, postfix=None):
+        """Create an empty tree, or build one from a postfix string."""
+        self._root = None
+        self._size = 0
+        if postfix is not None:
+            self._build_from_postfix(postfix)
+
+    # ------------------------------------------------------------------
+    # Public accessors (positional interface)
+    # ------------------------------------------------------------------
+    def __len__(self):
+        return self._size
+
+    def is_empty(self):
+        return self._size == 0
+
+    def root(self):
+        return self._make_position(self._root)
+
+    def parent(self, p):
+        return self._make_position(self._validate(p)._parent)
+
+    def left(self, p):
+        return self._make_position(self._validate(p)._left)
+
+    def right(self, p):
+        return self._make_position(self._validate(p)._right)
+
+    def children(self, p):
+        if self.left(p) is not None:
+            yield self.left(p)
+        if self.right(p) is not None:
+            yield self.right(p)
+
+    def num_children(self, p):
+        node = self._validate(p)
+        return (node._left is not None) + (node._right is not None)
+
+    def is_root(self, p):
+        return self.root() == p
+
+    def is_leaf(self, p):
+        return self.num_children(p) == 0
+
+    # ------------------------------------------------------------------
+    # Update methods (kept non-public; only used while building)
+    # ------------------------------------------------------------------
+    def _add_root(self, e):
+        if self._root is not None:
+            raise ValueError("Root exists")
+        self._size = 1
+        self._root = self._Node(e)
+        return self._make_position(self._root)
+
+    def attach_subtrees(self, left_tree, right_tree):
+        """Attach left_tree and right_tree as the children of this tree's root.
+
+        The root must exist and have no children. Nodes are moved, not
+        copied; both source trees are left empty afterwards so no node can
+        belong to two trees.
+        """
+        if self._root is None:
+            raise ValueError("Cannot attach subtrees to an empty tree")
+        if self._root._left is not None or self._root._right is not None:
+            raise ValueError("Root already has children")
+        for t in (left_tree, right_tree):
+            if not isinstance(t, BinaryExpressionTree):
+                raise TypeError("Subtrees must be BinaryExpressionTree objects")
+            if t is self:
+                raise ValueError("A tree cannot be attached to itself")
+        if left_tree is right_tree:
+            raise ValueError("The same tree cannot be both children")
+
+        self._size += len(left_tree) + len(right_tree)
+        if not left_tree.is_empty():
+            left_tree._root._parent = self._root
+            self._root._left = left_tree._root
+        if not right_tree.is_empty():
+            right_tree._root._parent = self._root
+            self._root._right = right_tree._root
+
+        # Empty the source trees so they no longer own these nodes.
+        left_tree._root, left_tree._size = None, 0
+        right_tree._root, right_tree._size = None, 0
+
+    # ------------------------------------------------------------------
+    # Postfix construction
+    # ------------------------------------------------------------------
+    def _build_from_postfix(self, postfix):
+        if not isinstance(postfix, str):
+            raise ValueError("Postfix expression must be a string")
+        tokens = postfix.split()
+        if not tokens:
+            raise ValueError("Empty expression")
+
+        stack = ArrayStack()
+        for token in tokens:
+            if is_number(token):
+                leaf = BinaryExpressionTree()
+                leaf._add_root(token)
+                stack.push(leaf)
+            elif token in OPERATORS:
+                if len(stack) < 2:
+                    raise ValueError(
+                        f"Too few operands for operator '{token}'")
+                right = stack.pop()   # first popped -> RIGHT child
+                left = stack.pop()    # second popped -> LEFT child
+                combined = BinaryExpressionTree()
+                combined._add_root(token)
+                combined.attach_subtrees(left, right)
+                stack.push(combined)
+            else:
+                raise ValueError(f"Unsupported token '{token}'")
+
+        if len(stack) != 1:
+            raise ValueError(
+                f"Too many operands: {len(stack)} values left without operators")
