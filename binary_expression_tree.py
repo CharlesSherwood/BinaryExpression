@@ -205,3 +205,99 @@ class BinaryExpressionTree:
         if len(stack) != 1:
             raise ValueError(
                 f"Too many operands: {len(stack)} values left without operators")
+
+        result = stack.pop()
+        # Take over the finished tree's nodes; rebind positions to self.
+        self._root, self._size = result._root, result._size
+        result._root, result._size = None, 0
+
+    # ------------------------------------------------------------------
+    # Traversals (generators of positions)
+    # ------------------------------------------------------------------
+    def preorder(self):
+        if not self.is_empty():
+            yield from self._subtree_preorder(self.root())
+
+    def _subtree_preorder(self, p):
+        yield p
+        for c in self.children(p):
+            yield from self._subtree_preorder(c)
+
+    def inorder(self):
+        """Inorder traversal. Note: raw inorder does NOT add parentheses,
+        so its token sequence can be ambiguous; use to_infix() instead."""
+        if not self.is_empty():
+            yield from self._subtree_inorder(self.root())
+
+    def _subtree_inorder(self, p):
+        if self.left(p) is not None:
+            yield from self._subtree_inorder(self.left(p))
+        yield p
+        if self.right(p) is not None:
+            yield from self._subtree_inorder(self.right(p))
+
+    def postorder(self):
+        if not self.is_empty():
+            yield from self._subtree_postorder(self.root())
+
+    def _subtree_postorder(self, p):
+        for c in self.children(p):
+            yield from self._subtree_postorder(c)
+        yield p
+
+    def positions(self):
+        return self.preorder()
+
+    def __iter__(self):
+        for p in self.positions():
+            yield p.element()
+
+    # ------------------------------------------------------------------
+    # Recursive expression operations
+    # ------------------------------------------------------------------
+    def evaluate(self):
+        """Return the numeric value of the expression as a float."""
+        if self.is_empty():
+            raise ValueError("Cannot evaluate an empty tree")
+        return self._evaluate(self.root())
+
+    def _evaluate(self, p):
+        if self.is_leaf(p):
+            return float(p.element())
+        op = p.element()
+        a = self._evaluate(self.left(p))
+        b = self._evaluate(self.right(p))
+        if op == "+":
+            return a + b
+        if op == "-":
+            return a - b
+        if op == "*":
+            return a * b
+        if op == "/":
+            if b == 0:
+                raise ZeroDivisionError("Division by zero")
+            return a / b
+        raise ValueError(f"Unsupported operator '{op}'")
+
+    def to_infix(self):
+        """Return a fully parenthesized infix string."""
+        if self.is_empty():
+            return ""
+        return self._infix(self.root())
+
+    def _infix(self, p):
+        if self.is_leaf(p):
+            return p.element()
+        return ("(" + self._infix(self.left(p)) + " " + p.element() + " "
+                + self._infix(self.right(p)) + ")")
+
+    def to_postfix(self):
+        """Return space-separated tokens in postorder (left, right, root)."""
+        return " ".join(p.element() for p in self.postorder())
+
+    def to_prefix(self):
+        """Return space-separated tokens in preorder (root, left, right)."""
+        return " ".join(p.element() for p in self.preorder())
+
+    def __str__(self):
+        return self.to_infix()
